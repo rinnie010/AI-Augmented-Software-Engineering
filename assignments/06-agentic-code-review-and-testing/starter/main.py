@@ -10,12 +10,14 @@ Test:
     pytest
 """
 
+import re
 import sqlite3
 from contextlib import closing
+from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 DB_PATH = Path(__file__).parent / "habits.db"
 
@@ -49,9 +51,30 @@ init_db()
 class HabitIn(BaseModel):
     name: str
 
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        """Ensure habit name is non-empty after stripping whitespace."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("habit name must not be empty")
+        return cleaned
+
 
 class CheckinIn(BaseModel):
     day: str  # ISO date, e.g. "2026-09-22"
+
+    @field_validator("day")
+    @classmethod
+    def validate_day(cls, value: str) -> str:
+        """Ensure day is a valid calendar date in YYYY-MM-DD format."""
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError("day must be a valid YYYY-MM-DD date")
+        try:
+            date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("day must be a valid YYYY-MM-DD date") from exc
+        return value
 
 
 @app.post("/habits")
