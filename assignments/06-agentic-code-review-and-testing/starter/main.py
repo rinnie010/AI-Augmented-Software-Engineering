@@ -12,6 +12,7 @@ Test:
 
 import sqlite3
 from contextlib import closing
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -92,3 +93,37 @@ def list_checkins(habit_id: int):
             "SELECT day FROM checkins WHERE habit_id = ? ORDER BY day", (habit_id,)
         ).fetchall()
     return [r["day"] for r in rows]
+
+
+def _compute_streak(checkin_days: set[date], today: date) -> int:
+    """Count consecutive check-in days ending on ``today``."""
+    streak = 0
+    current = today
+    while current in checkin_days:
+        streak += 1
+        current -= timedelta(days=1)
+    return streak
+
+
+@app.get("/habits/{habit_id}/streak")
+def get_streak(habit_id: int):
+    """Return the current run of consecutive check-in days up to and including today."""
+    with closing(get_db()) as conn:
+        habit = conn.execute(
+            "SELECT id FROM habits WHERE id = ?", (habit_id,)
+        ).fetchone()
+        if habit is None:
+            raise HTTPException(status_code=404, detail="unknown habit")
+        rows = conn.execute(
+            "SELECT DISTINCT day FROM checkins WHERE habit_id = ?", (habit_id,)
+        ).fetchall()
+
+    checkin_days: set[date] = set()
+    for row in rows:
+        try:
+            checkin_days.add(date.fromisoformat(row["day"]))
+        except ValueError:
+            continue
+
+    streak = _compute_streak(checkin_days, date.today())
+    return {"habit_id": habit_id, "streak": streak}
